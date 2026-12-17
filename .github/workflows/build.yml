@@ -24,6 +24,18 @@ jobs:
         run: |
           set -euo pipefail
 
+          # 1. Tự động tìm thư mục chứa App3105.xcodeproj
+          PROJ_PATH=$(find . -name "App3105.xcodeproj" -type d | head -n 1)
+          if [ -z "$PROJ_PATH" ]; then
+            echo "ERROR: Không tìm thấy App3105.xcodeproj trong repository!" >&2
+            exit 1
+          fi
+
+          PROJ_DIR=$(dirname "$PROJ_PATH")
+          echo "Tìm thấy App3105.xcodeproj tại: $PROJ_PATH"
+          echo "Chuyển vào thư mục làm việc: $PROJ_DIR"
+          cd "$PROJ_DIR"
+
           PROJECT_NAME="App3105"
           SCHEME_NAME="App3105"
           BUILD_DIR="build"
@@ -31,6 +43,7 @@ jobs:
           rm -rf "$BUILD_DIR" Payload "$PROJECT_NAME.ipa"
           mkdir -p "$BUILD_DIR"
 
+          # 2. Biên dịch mã nguồn dự án
           xcodebuild -project "$PROJECT_NAME.xcodeproj" \
             -scheme "$SCHEME_NAME" \
             -configuration Release \
@@ -45,19 +58,22 @@ jobs:
             ONLY_ACTIVE_ARCH=NO \
             build
 
+          # 3. Tìm file .app đã build
           APP_PATH=$(find "$BUILD_DIR/DerivedData/Build/Products/Release-iphoneos" -maxdepth 2 -name "*.app" -type d | head -n 1 || true)
           if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
             echo "ERROR: Built .app bundle not found in $BUILD_DIR/DerivedData" >&2
             exit 1
           fi
 
+          # 4. Đóng gói file IPA
           mkdir -p Payload
           cp -Rp "$APP_PATH" "Payload/$PROJECT_NAME.app"
           if [ -f "Payload/$PROJECT_NAME.app/$PROJECT_NAME" ]; then
             chmod 755 "Payload/$PROJECT_NAME.app/$PROJECT_NAME"
           fi
 
-          zip -qry "$PROJECT_NAME.ipa" Payload -x "*.DS_Store" "__MACOSX/*"
+          zip -qry "../$PROJECT_NAME.ipa" Payload -x "*.DS_Store" "__MACOSX/*"
+          cd ..
           unzip -tq "$PROJECT_NAME.ipa"
           ls -lh "$PROJECT_NAME.ipa"
 
