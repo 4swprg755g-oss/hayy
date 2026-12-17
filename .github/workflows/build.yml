@@ -1,4 +1,4 @@
-name: Build App3105 (Xcode Source UI)
+name: Build App3105 (UI + Preloaded AIM Patches)
 
 on:
   push:
@@ -19,13 +19,13 @@ jobs:
       - name: Checkout Source
         uses: actions/checkout@v4
 
-      - name: Build Xcode Project & Package IPA
+      - name: Build Xcode Project & Embed AIM Patches
         shell: bash
         run: |
           set -euo pipefail
 
           # 1. Tự động tìm thư mục chứa App3105.xcodeproj
-          PROJ_PATH=$(find . -name "App3105.xcodeproj" -type d | head -n 1)
+          PROJ_PATH=$(find . -name "App3105.xcodeproj" -type d | head -n 1 || true)
           if [ -z "$PROJ_PATH" ]; then
             echo "ERROR: Không tìm thấy App3105.xcodeproj trong repository!" >&2
             exit 1
@@ -33,7 +33,6 @@ jobs:
 
           PROJ_DIR=$(dirname "$PROJ_PATH")
           echo "Tìm thấy App3105.xcodeproj tại: $PROJ_PATH"
-          echo "Chuyển vào thư mục làm việc: $PROJ_DIR"
           cd "$PROJ_DIR"
 
           PROJECT_NAME="App3105"
@@ -43,7 +42,7 @@ jobs:
           rm -rf "$BUILD_DIR" Payload "$PROJECT_NAME.ipa"
           mkdir -p "$BUILD_DIR"
 
-          # 2. Biên dịch mã nguồn dự án
+          # 2. Biên dịch giao diện mới từ mã nguồn Xcode
           xcodebuild -project "$PROJECT_NAME.xcodeproj" \
             -scheme "$SCHEME_NAME" \
             -configuration Release \
@@ -65,21 +64,44 @@ jobs:
             exit 1
           fi
 
-          # 4. Đóng gói file IPA
-          mkdir -p Payload
-          cp -Rp "$APP_PATH" "Payload/$PROJECT_NAME.app"
+          # 4. Đưa .app vào Payload và chép kèm các file AIM/CHAMS (.3105) có sẵn
+          mkdir -p "Payload/$PROJECT_NAME.app"
+          cp -Rp "$APP_PATH/." "Payload/$PROJECT_NAME.app/"
+
+          PATCH_SRC=""
+          if [ -d "PreloadedPatches" ]; then
+            PATCH_SRC="PreloadedPatches"
+          elif [ -d "3105_7_PATCH_IMPORT" ]; then
+            PATCH_SRC="3105_7_PATCH_IMPORT"
+          fi
+
+          if [ -n "$PATCH_SRC" ]; then
+            echo "Đang tích hợp các file patch từ: $PATCH_SRC"
+            mkdir -p "Payload/$PROJECT_NAME.app/PreloadedPatches"
+            cp -Rp "$PATCH_SRC/." "Payload/$PROJECT_NAME.app/PreloadedPatches/"
+            ls -lh "Payload/$PROJECT_NAME.app/PreloadedPatches/"
+          else
+            echo "CẢNH BÁO: Không tìm thấy thư mục PreloadedPatches hoặc 3105_7_PATCH_IMPORT." >&2
+          fi
+
           if [ -f "Payload/$PROJECT_NAME.app/$PROJECT_NAME" ]; then
             chmod 755 "Payload/$PROJECT_NAME.app/$PROJECT_NAME"
           fi
 
-          zip -qry "../$PROJECT_NAME.ipa" Payload -x "*.DS_Store" "__MACOSX/*"
-          cd ..
-          unzip -tq "$PROJECT_NAME.ipa"
-          ls -lh "$PROJECT_NAME.ipa"
+          # 5. Đóng gói IPA ở thư mục gốc của runner để Upload Artifact luôn thấy
+          if [ "$PROJ_DIR" = "." ]; then
+            zip -qry "$PROJECT_NAME.ipa" Payload -x "*.DS_Store" "__MACOSX/*"
+            unzip -tq "$PROJECT_NAME.ipa"
+            ls -lh "$PROJECT_NAME.ipa"
+          else
+            zip -qry "$GITHUB_WORKSPACE/$PROJECT_NAME.ipa" Payload -x "*.DS_Store" "__MACOSX/*"
+            unzip -tq "$GITHUB_WORKSPACE/$PROJECT_NAME.ipa"
+            ls -lh "$GITHUB_WORKSPACE/$PROJECT_NAME.ipa"
+          fi
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: "App3105-UI-IPA"
+          name: "App3105-UI-AIM-IPA"
           path: "App3105.ipa"
           if-no-files-found: error
