@@ -1,28 +1,69 @@
-name: Auto Build Single IPA (App3105)
+name: Build App3105 (Xcode Source UI)
+
 on:
   push:
     branches: [ "**" ]
   workflow_dispatch: {}
+
+permissions:
+  contents: read
+
 concurrency:
   group: build-App3105-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   build-ipa:
     runs-on: macos-latest
     steps:
       - name: Checkout Source
         uses: actions/checkout@v4
-      - name: Package Single Exact IPA (Preserve Mach-O +x & Original Payload)
+
+      - name: Build Xcode Project & Package IPA
+        shell: bash
         run: |
-          rm -rf Payload "App3105.ipa"
+          set -euo pipefail
+
+          PROJECT_NAME="App3105"
+          SCHEME_NAME="App3105"
+          BUILD_DIR="build"
+
+          rm -rf "$BUILD_DIR" Payload "$PROJECT_NAME.ipa"
+          mkdir -p "$BUILD_DIR"
+
+          xcodebuild -project "$PROJECT_NAME.xcodeproj" \
+            -scheme "$SCHEME_NAME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$BUILD_DIR/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+          APP_PATH=$(find "$BUILD_DIR/DerivedData/Build/Products/Release-iphoneos" -maxdepth 2 -name "*.app" -type d | head -n 1 || true)
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: Built .app bundle not found in $BUILD_DIR/DerivedData" >&2
+            exit 1
+          fi
+
           mkdir -p Payload
-          cp -Rp exact_payload_src/Payload/. Payload/
-          find Payload -type f -exec file {} + | grep "Mach-O" | cut -d: -f1 | xargs -I {} chmod 755 "{}" || true
-          zip -qry "App3105.ipa" Payload
-          ls -lh "App3105.ipa"
-      - name: Upload Single IPA Artifact
+          cp -Rp "$APP_PATH" "Payload/$PROJECT_NAME.app"
+          if [ -f "Payload/$PROJECT_NAME.app/$PROJECT_NAME" ]; then
+            chmod 755 "Payload/$PROJECT_NAME.app/$PROJECT_NAME"
+          fi
+
+          zip -qry "$PROJECT_NAME.ipa" Payload -x "*.DS_Store" "__MACOSX/*"
+          unzip -tq "$PROJECT_NAME.ipa"
+          ls -lh "$PROJECT_NAME.ipa"
+
+      - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: "App3105-Single-IPA"
+          name: "App3105-UI-IPA"
           path: "App3105.ipa"
           if-no-files-found: error
